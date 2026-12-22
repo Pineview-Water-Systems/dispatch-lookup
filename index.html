@@ -1,4 +1,5 @@
 <!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><title>Pineview dispatch lookup</title>
+<link rel="preconnect" href="https://services5.arcgis.com" crossorigin>
 <style>
 :root{--ink:#1d241b;--mut:#5b6557;--line:#dfe3dc;--bg:#f3f5f1;--green:#3b6a00;--red:#b3261e;--amber:#8a5a00}
 *{box-sizing:border-box}body{margin:0;font:14px/1.4 "Avenir Next","Segoe UI",Arial,sans-serif;color:var(--ink);background:var(--bg)}
@@ -37,33 +38,40 @@ const K=39.37/12;let SC=1; // web mercator is stretched at this latitude; SC con
 function feet(pt,rs){if(inRings(pt.x,pt.y,rs))return 0;let d=1e12;for(const r of rs)for(let i=1;i<r.length;i++){const[a,b]=[r[i-1],r[i]],dx=b[0]-a[0],dy=b[1]-a[1],l=dx*dx+dy*dy,t=l?Math.max(0,Math.min(1,((pt.x-a[0])*dx+(pt.y-a[1])*dy)/l)):0;d=Math.min(d,Math.hypot(pt.x-a[0]-t*dx,pt.y-a[1]-t*dy))}return d*K*SC}
 // ---- find the parcel
 const CF={W:{u:L.weber,id:'PARCEL_ID',ad:'PROP_STREE',f:'PARCEL_ID,PROP_STREE,NAME_ONE,STREET,CITY_STATE,ZIPCODE,SUBDIVISIO,landgrossa,Unit'},X:{u:L.box,id:'Parcel_Num',ad:'Situs_Addr',f:'Parcel_Num,Situs_Addr,OWNERNAME,OWNERADDRE,GIS_Acres,Unit'}};
-const brief=(a,c)=>({c,id:txt(a[CF[c].id]),addr:txt(a[CF[c].ad])});
-const uniq=a=>[...new Map(a.filter(p=>p.id).map(p=>[p.c+p.id,p])).values()];
+const brief=(o,c)=>({c,id:txt(o.attributes[CF[c].id]),addr:txt(o.attributes[CF[c].ad]),o});
+// f: every row found for that parcel. sure: the search was by number, so f is known to be all of them
+const uniq=(a,sure)=>{const g=new Map();for(const p of a)if(p.id){const k=p.c+p.id;p.f=[...(g.get(k)?.f||[]),p.o];p.sure=sure;g.set(k,p)}return[...g.values()]};
 async function find(s){s=txt(s).toUpperCase();const dig=s.replace(/^BE-/,'').replace(/-/g,'');
  if(/^\d{9}$/.test(dig)){const be=[dig,dig.slice(0,2)+'-'+dig.slice(2,5)+'-'+dig.slice(5)];
-  const[w,x]=await Promise.all([s.startsWith('BE-')?[]:q(L.weber,{where:`PARCEL_ID=${lit(dig)}`,outFields:'PARCEL_ID,PROP_STREE'}),q(L.box,{where:`Parcel_Num IN (${be.map(lit)})`,outFields:'Parcel_Num,Situs_Addr'})]);return uniq([...w.map(f=>brief(f.attributes,'W')),...x.map(f=>brief(f.attributes,'X'))])}
+  const[w,x]=await Promise.all([s.startsWith('BE-')?[]:q(L.weber,{where:`PARCEL_ID=${lit(dig)}`,outFields:CF.W.f,returnGeometry:'true'}),q(L.box,{where:`Parcel_Num IN (${be.map(lit)})`,outFields:CF.X.f,returnGeometry:'true'})]);return uniq([...w.map(f=>brief(f,'W')),...x.map(f=>brief(f,'X'))],true)}
  const n=norm(s),lo=loose(s),h=n.split(' ')[0];if(!/^\d+\w?$/.test(h)||n==h)return[];
- const[w,x]=await Promise.all(['W','X'].map(c=>q(CF[c].u,{where:`${CF[c].ad} LIKE ${lit(h+' %')}`,outFields:CF[c].id+','+CF[c].ad}).then(r=>r.map(f=>brief(f.attributes,c)))));
+ const[w,x]=await Promise.all(['W','X'].map(c=>q(CF[c].u,{where:`${CF[c].ad} LIKE ${lit(h+' %')}`,outFields:CF[c].f,returnGeometry:'true'}).then(r=>r.map(f=>brief(f,c)))));
  const all=uniq([...w,...x]),unit=(s.match(/(?:#|\bAPT\b|\bUNIT\b)\s*([^,]+)/)||[])[1],un=t=>txt(t).replace(/[^A-Z0-9]/gi,'').toUpperCase();
  let r=all.filter(p=>norm(p.addr)==n);if(!r.length)r=all.filter(p=>loose(p.addr)==lo);if(!r.length)r=all.filter(p=>norm(p.addr).startsWith(n)||loose(p.addr).startsWith(lo));
  if(unit){const e=r.filter(p=>un((p.addr.toUpperCase().match(/(?:#|\bAPT\b|\bUNIT\b)\s*(.+)$/)||[])[1])==un(unit));if(e.length)r=e}
  if(r.length)return r;
  // the county has no such address: use the meter or valve that carries it
  for(const[u,f]of[[L.meter,'Address'],[L.valve,'StAddr']]){const m=(await q(u,{where:`${f} LIKE ${lit(h+' %')}`,outFields:f,returnGeometry:'true'})).filter(o=>o.geometry&&loose(o.attributes[f])==lo);
-  if(m.length){const g={geometry:JSON.stringify({x:m[0].geometry.x,y:m[0].geometry.y}),geometryType:'esriGeometryPoint',inSR:'102100'},[a,b]=await Promise.all(['W','X'].map(c=>q(CF[c].u,{...g,outFields:CF[c].id+','+CF[c].ad}).then(r=>r.map(o=>brief(o.attributes,c)))));if(a.length+b.length)return uniq([...a,...b])}}
+  if(m.length){const g={geometry:JSON.stringify({x:m[0].geometry.x,y:m[0].geometry.y}),geometryType:'esriGeometryPoint',inSR:'102100'},[a,b]=await Promise.all(['W','X'].map(c=>q(CF[c].u,{...g,outFields:CF[c].f,returnGeometry:'true'}).then(r=>r.map(o=>brief(o,c)))));if(a.length+b.length)return uniq([...a,...b])}}
  return[]}
-async function load(p){const c=CF[p.c],r=await q(c.u,{where:`${c.id}=${lit(p.id)}`,outFields:c.f,returnGeometry:'true'});if(!r.length)throw Error('parcel');const a=r[0].attributes;p.addr=p.addr||txt(a[c.ad]);
- p.rings=r.flatMap(f=>f.geometry?.rings||[]);p.key=p.c=='X'?'BE-'+p.id.replace(/\D/g,''):p.id;p.pt=insidePoint(p.rings);SC=Math.cos(Math.atan(Math.sinh(p.pt.y/6378137)));
+const keyOf=p=>p.c=='X'?'BE-'+p.id.replace(/\D/g,''):p.id;
+const ask=p=>{const c=CF[p.c];return q(c.u,{where:`${c.id}=${lit(p.id)}`,outFields:c.f,returnGeometry:'true'})};
+const load=async p=>build(p,await ask(p)); // the Meters view uses this
+function build(p,r){const c=CF[p.c];if(!r.length)throw Error('parcel');const a=r[0].attributes;p.addr=p.addr||txt(a[c.ad]);
+ p.rings=r.flatMap(f=>f.geometry?.rings||[]);p.key=keyOf(p);p.pt=insidePoint(p.rings);SC=Math.cos(Math.atan(Math.sinh(p.pt.y/6378137)));
  p.rows=p.c=='W'?[['Owner',a.NAME_ONE],['Mailing',[a.STREET,a.CITY_STATE,a.ZIPCODE].map(txt).filter(Boolean).join(', ')],['Subdivision',a.SUBDIVISIO],['Acres',a.landgrossa],['Unit',a.Unit]]:[['Owner',a.OWNERNAME],['Mailing',a.OWNERADDRE],['Acres',a.GIS_Acres],['Unit',a.Unit]];return p}
 // ---- lookups. Each match is by parcel first; distance only limits the candidates.
 const around=(p,u,ft,f)=>q(u,{geometry:JSON.stringify({rings:p.rings,spatialReference:{wkid:102100}}),geometryType:'esriGeometryPolygon',inSR:'102100',distance:ft,units:'esriSRUnit_Foot',outFields:f,returnGeometry:'true'}).then(r=>r.filter(f=>f.geometry).map(f=>({...f.attributes,ft:feet(f.geometry,p.rings)})));
-async function outage(p){const f='WorkOrderId,ImpactConfidence,ParcelID,RunTime';
- const[byId,byPt,open,maps]=await Promise.all([q(L.impact,{where:`ParcelID=${lit(p.key)}`,outFields:f}),q(L.impact,{geometry:JSON.stringify({x:p.pt.x,y:p.pt.y}),geometryType:'esriGeometryPoint',inSR:'102100',outFields:f}),q(L.outage,{outFields:'WorkOrderId,Description,Text2,Text3,Text7,ProjectedFinishDate'}),q(L.impact,{groupByFieldsForStatistics:'WorkOrderId',outStatistics:JSON.stringify([{statisticType:'max',onStatisticField:'RunTime',outStatisticFieldName:'t'}])})]);
+const hush=o=>{for(const x of Object.values(o))x.catch(()=>{});return o},IF='WorkOrderId,ImpactConfidence,ParcelID,RunTime';
+const status=()=>hush({open:q(L.outage,{outFields:'WorkOrderId,Description,Text2,Text3,Text7,ProjectedFinishDate'}),maps:q(L.impact,{groupByFieldsForStatistics:'WorkOrderId',outStatistics:JSON.stringify([{statisticType:'max',onStatisticField:'RunTime',outStatisticFieldName:'t'}])})});
+const byKey=k=>hush({hit:V?Promise.resolve([]):q(L.impact,{where:`ParcelID=${lit(k)}`,outFields:IF}),sv:q(L.served,{where:`parcel_id=${lit(k)}`,outFields:'meter_ids'})});
+async function outage(p,st){
+ const[byId,byPt,open,maps]=await Promise.all([st.hit,q(L.impact,{geometry:JSON.stringify({x:p.pt.x,y:p.pt.y}),geometryType:'esriGeometryPoint',inSR:'102100',outFields:IF}),st.open,st.maps]);
  const hit=(byId.length?byId:byPt).map(x=>x.attributes),wo=new Map(open.map(o=>[txt(o.attributes.WorkOrderId),o.attributes])),drawn=new Set(maps.map(m=>txt(m.attributes.WorkOrderId)));
  const out=[...new Map(hit.sort((a,b)=>a.ImpactConfidence<b.ImpactConfidence?1:-1).map(h=>[txt(h.WorkOrderId),h])).values()].map(h=>({wo:txt(h.WorkOrderId),likely:h.ImpactConfidence=='LIKELY',info:wo.get(txt(h.WorkOrderId))}));
  return{out,how:byId.length?'id':byPt.length?'point':'',unmapped:[...wo].filter(([k])=>!drawn.has(k)).map(([,a])=>a),time:Math.max(0,...maps.map(m=>m.attributes.t||0))}}
-async function meters(p){const f='OBJECTID,GlobalID,MetNum,RadNum,FacilityID,ParcelNumber,Address,Location,Comment,Size,Brand,Status,InWarranty,InstallContractor';
- const[sv,near]=await Promise.all([q(L.served,{where:`parcel_id=${lit(p.key)}`,outFields:'meter_ids'}),around(p,L.meter,1000,f)]);
+async function meters(p,st){const f='OBJECTID,GlobalID,MetNum,RadNum,FacilityID,ParcelNumber,Address,Location,Comment,Size,Brand,Status,InWarranty,InstallContractor';
+ const[sv,near]=await Promise.all([st.sv,around(p,L.meter,1000,f)]);
  const ids=new Set(sv.flatMap(r=>txt(r.attributes.meter_ids).split(/[;,]/).map(txt)).filter(Boolean));near.sort((a,b)=>a.ft-b.ft);
  const pick=(l,how)=>l.length?{list:l,how}:null,a=loose(p.addr);
  // a repeated meter number: keep the one closest to this parcel
@@ -83,7 +91,7 @@ const warranty=p=>q(L.warr,{where:"WarrStat='IN'",geometry:JSON.stringify({rings
 async function repeats(l){const n=[...new Set(l.map(m=>txt(m.MetNum)).filter(v=>/^\d+$/.test(v)))].slice(0,40);if(!n.length)return[];const mine=new Set(l.map(m=>m.GlobalID));return(await q(L.meter,{where:`MetNum IN (${n.map(lit)})`,outFields:'MetNum,Address,GlobalID'})).map(x=>x.attributes).filter(a=>!mine.has(a.GlobalID))}
 // which parcel a meter belongs to: the network, then the parcel number on the meter, then its address, then where it sits
 async function meterParcel(m,g){const pt={geometry:JSON.stringify({x:g.x,y:g.y}),geometryType:'esriGeometryPoint',inSR:'102100'},k=[txt(m.FacilityID),txt(m.MetNum)].find(v=>/^\d+$/.test(v)),own=txt(m.ParcelNumber).replace(/\D/g,'');
- const[sv,ins,num,adr]=await Promise.all([k?q(L.served,{where:`meter_ids LIKE ${lit('%'+k+'%')}`,outFields:'parcel_id,meter_ids'}):[],Promise.all(['W','X'].map(c=>q(CF[c].u,{...pt,outFields:CF[c].id+','+CF[c].ad}).then(r=>r.map(o=>brief(o.attributes,c))))).then(r=>r.flat()),own.length==9?find(own):[],txt(m.Address)?find(m.Address):[]]);
+ const[sv,ins,num,adr]=await Promise.all([k?q(L.served,{where:`meter_ids LIKE ${lit('%'+k+'%')}`,outFields:'parcel_id,meter_ids'}):[],Promise.all(['W','X'].map(c=>q(CF[c].u,{...pt,outFields:CF[c].id+','+CF[c].ad}).then(r=>r.map(o=>brief(o,c))))).then(r=>r.flat()),own.length==9?find(own):[],txt(m.Address)?find(m.Address):[]]);
  const net=sv.map(r=>r.attributes).filter(a=>txt(a.meter_ids).split(/[;,]/).map(txt).includes(k)).map(a=>txt(a.parcel_id)),key=b=>(b.c=='X'?'BE-':'')+b.id.replace(/\D/g,''),has=l=>l.find(b=>net.includes(key(b)));
  const best=has(ins)||has(adr)||has(num);if(best)return best;
  // anything else only counts when it is close to this meter: numbers repeat, and some records carry a wrong parcel or address
@@ -93,8 +101,8 @@ async function meterParcel(m,g){const pt={geometry:JSON.stringify({x:g.x,y:g.y})
 async function showMeter(id){const me=++run;$('pick').replaceChildren();$('out').replaceChildren();$('hd').replaceChildren();$('t').textContent='';$('msg').textContent='Looking up...';
  const[f]=await q(L.meter,{where:`GlobalID=${lit(id.replace(/[{}]/g,''))}`,outFields:'*',returnGeometry:'true'});if(!f?.geometry)throw Error('meter');const b=await meterParcel(f.attributes,f.geometry);if(me!=run)return;if(b)b.addr=b.addr||txt(f.attributes.Address);const{x,y}=f.geometry;
  return show(b||{c:'',id:'',key:'',addr:txt(f.attributes.Address),pt:{x,y},rings:[[[x-1,y-1],[x-1,y+1],[x+1,y+1],[x+1,y-1],[x-1,y-1]]],rows:[]},f.attributes)}
-async function drawMeters(p,sel,me){const s=x=>x.catch(e=>{console.warn(e);return e}),bad=x=>x instanceof Error,O=$('out');
- const[m,o,c,w]=await Promise.all([s(meters(p)),s(orders(p,L.wopen)),s(orders(p,L.wclosed)),s(warranty(p))]);if(me!=run)return;const fail=t=>O.append(sec(t,'Could not load, try again','a'));
+async function drawMeters(p,sel,me,st){const s=x=>x.catch(e=>{console.warn(e);return e}),bad=x=>x instanceof Error,O=$('out');
+ const[m,o,c,w]=await Promise.all([s(meters(p,st)),s(orders(p,L.wopen)),s(orders(p,L.wclosed)),s(warranty(p))]);if(me!=run)return;const fail=t=>O.append(sec(t,'Could not load, try again','a'));
  let list=bad(m)?[]:m.list,off=false;if(sel){const i=list.findIndex(a=>a.GlobalID==sel.GlobalID);off=i<0&&list.length>0;list=[i<0?sel:list[i],...list.filter((a,j)=>j!=i)]}
  listed=new Set(list.map(a=>a.GlobalID));const dup=await s(repeats(list));if(me!=run)return;$('msg').textContent='';const locked=!bad(o)&&o.at.some(a=>a.Description=='Locked Out');
  const day1=!bad(w)&&w.length==1?w[0]:null,mi=(a,i)=>({t:sel&&!i&&list.length>1?'Selected meter':'',r:[['Number',txt(a.MetNum)=='None'?'':a.MetNum],['Radio',a.RadNum],['Address',a.Address],['Size',a.Size],['Brand',a.Brand],['Status',a.Status],['Warranty',a.InWarranty=='Yes'?(day1?.WarrDate?'Until '+day1.WarrDate:'Yes'):'No'],['Job',a.InWarranty=='Yes'?day1?.Comments:''],['Contractor',a.InstallContractor||(a.InWarranty=='Yes'?'Not recorded':'')],['Location',a.Location],['Comment',a.Comment]],
@@ -113,15 +121,19 @@ async function requests(p,u,f){const n=norm(p.addr),lo=loose(p.addr);
  const at=new Map();for(const r of near)if(r.ft==0||lo&&loose(r.ProbAddress)==lo)at.set(r.RequestId,r);
  for(const r of byA)if(!at.has(r.RequestId))at.set(r.RequestId,r);
  return{at:[...at.values()],near:near.filter(r=>r.ft<=150&&!at.has(r.RequestId)).sort((a,b)=>a.ft-b.ft)}}
-const lookup=p=>{const s=x=>x.catch(e=>{console.warn(e);return e});return Promise.all([s(outage(p)),s(requests(p,L.open,'RequestId,Description,Details,ProbAddress,DateSubmitTo')),s(meters(p)),s(valves(p)),s(requests(p,L.closed,'RequestId,Description,Details,ProbAddress,DateTimeClosed'))])};
+const lookup=(p,st)=>{const s=x=>x.catch(e=>{console.warn(e);return e});return Promise.all([s(outage(p,st)),s(requests(p,L.open,'RequestId,Description,Details,ProbAddress,DateSubmitTo')),s(meters(p,st)),s(valves(p)),s(requests(p,L.closed,'RequestId,Description,Details,ProbAddress,DateTimeClosed'))])};
 // ---- draw
 function rows(r){const l=el('dl');for(const[k,v]of r)if(txt(v)!='')l.append(el('dt',null,k),el('dd',null,txt(v)));return l}
 function item(it){const d=el('div','i');if(it.t)d.append(el('b',null,it.t));if(it.r)d.append(rows(it.r));if(it.n)d.append(el('p','n',it.n));if(it.id){const a=el('a',null,'Open in Cityworks');a.href='https://cityworks.pineviewwater.com/Cityworks_PineviewWater/apps/respond/service-request/edit/'+encodeURIComponent(it.id);a.target='_blank';a.rel='noopener';d.append(a)}return d}
 function sec(t,b,c,items=[],cls){const s=el('section',cls),h=el('h2',null,t);h.append(el('span','b '+c,b));s.append(h,...items.map(item));return s}
 function more(s,list,fn,label){if(!list.length)return s;const d=el('details'),u=el('summary',null,`${list.length} nearby, ${label}`);d.append(u,...list.slice(0,10).map(x=>item(fn(x))));s.append(d);return s}
 let run=0,listed=new Set(); // listed: GlobalIDs of the meters on screen
-async function show(b,sel){const me=++run,t0=performance.now();window.ms=0;$('pick').replaceChildren();$('out').replaceChildren();$('t').textContent='';$('msg').textContent='Looking up...';$('hd').replaceChildren(el('h1',null,b.addr||'Parcel '+b.id));
- const p=b.id?await load(b):b;if(me!=run)return;$('hd').replaceChildren(el('h1',null,p.addr||(p.id?'Parcel '+p.id:'Meter '+txt(sel?.MetNum))));const took=()=>{window.ms=Math.round(performance.now()-t0);$('t').textContent=`Looked up in ${(ms/1000).toFixed(1)} seconds`};if(V){await drawMeters(p,sel,me);if(me==run)took();return}const [o,s,m,v,c]=await lookup(p);if(me!=run)return;$('msg').textContent='';const O=$('out'),bad=x=>x instanceof Error,fail=t=>O.append(sec(t,'Could not load, try again','a'));
+async function show(b,sel,early){const me=++run,t0=performance.now();window.ms=0;$('pick').replaceChildren();$('out').replaceChildren();$('t').textContent='';$('msg').textContent='Looking up...';$('hd').replaceChildren(el('h1',null,b.addr||'Parcel '+b.id));
+ const st={...(V?{}:early||status()),...byKey(keyOf(b))},full=b.id&&!b.sure?ask(b):null;full?.catch(()=>{});let p,res;const use=r=>{p=build({...b},r);if(!V)res=lookup(p,st)};
+ if(!b.id)p=b;else if((b.sure||!V)&&b.f?.some(f=>f.geometry?.rings?.length))use(b.f);
+ // a parcel can have more rows than the search found (several addresses on one number): then look up again with all of them
+ if(full||!p){const r=await(full||ask(b));if(me!=run)return;if(!p||JSON.stringify(r)!=JSON.stringify(b.f))use(r)}
+ $('hd').replaceChildren(el('h1',null,p.addr||(p.id?'Parcel '+p.id:'Meter '+txt(sel?.MetNum))));const took=()=>{window.ms=Math.round(performance.now()-t0);$('t').textContent=`Looked up in ${(ms/1000).toFixed(1)} seconds`};if(V){await drawMeters(p,sel,me,st);if(me==run)took();return}const [o,s,m,v,c]=await res;if(me!=run)return;$('msg').textContent='';const O=$('out'),bad=x=>x instanceof Error,fail=t=>O.append(sec(t,'Could not load, try again','a'));
  if(bad(o))fail('Outage');else{const old=o.time&&Date.now()-o.time>36e5,notes=[];
   if(old)notes.push({n:`The outage map was last updated ${new Date(o.time).toLocaleString('en-US',{dateStyle:'short',timeStyle:'short'})}.`});
   for(const a of o.unmapped)notes.push({n:`Work order ${txt(a.WorkOrderId)} is open but has no parcels mapped yet${a.Text2?': '+txt(a.Text2):''}. This parcel could be part of it.`});
@@ -135,8 +147,9 @@ async function show(b,sel){const me=++run,t0=performance.now();window.ms=0;$('pi
  O.append(sec('Parcel',p.id,'',[{r:p.rows}]));
  if(bad(c))fail('Closed service requests');else{c.at.sort((a,b)=>b.DateTimeClosed-a.DateTimeClosed);O.append(more(sec('Closed service requests',c.at.length||'None','',c.at.slice(0,8).map(sc)),c.near,sc,'within 150 ft'))}
  took()}
-async function go(s){const fail=()=>{$('msg').textContent='The search could not load. Try again.'};try{run++;$('pick').replaceChildren();$('out').replaceChildren();$('hd').replaceChildren();$('t').textContent='';$('msg').textContent='Searching...';const me=run;if(V&&/^\d{5,8}$/.test(txt(s))){const l=(await q(L.meter,{where:`MetNum=${lit(txt(s))}`,outFields:'MetNum,Address,GlobalID'})).map(x=>x.attributes);if(me!=run)return;if(l.length==1)return await showMeter(l[0].GlobalID);if(!l.length){$('msg').textContent='No meter has that number.';return}$('msg').textContent='That number is on more than one meter:';$('pick').replaceChildren(...l.map(a=>{const b=el('button',null,txt(a.Address)||'No address');b.type='button';b.onclick=()=>showMeter(a.GlobalID).catch(fail);return b}));return}
- const r=await find(s);if(me!=run)return;if(!r.length){$('msg').textContent='No parcel matches that. Try the house number and street, like 2719 N 50 E.';return}if(r.length==1)return await show(r[0]);$('msg').textContent=r.length>25?`${r.length} matches. Showing 25, add more of the street name.`:'Pick the parcel:';$('pick').replaceChildren(...r.slice(0,25).map(p=>{const b=el('button',null,`${p.addr||'No address'} (${p.id}${p.c=='X'?', Box Elder':''})`);b.type='button';b.onclick=()=>show(p).catch(fail);return b}))}catch(e){console.warn(e);fail()}}
+const tried=(w,say)=>{const me=run;w.catch(e=>{console.warn(e);if(me==run)say()})};
+async function go(s){let me;const fail=()=>{$('msg').textContent='The search could not load. Try again.'};try{run++;$('pick').replaceChildren();$('out').replaceChildren();$('hd').replaceChildren();$('t').textContent='';$('msg').textContent='Searching...';me=run;if(V&&/^\d{5,8}$/.test(txt(s))){const l=(await q(L.meter,{where:`MetNum=${lit(txt(s))}`,outFields:'MetNum,Address,GlobalID'})).map(x=>x.attributes);if(me!=run)return;if(l.length==1)return await showMeter(l[0].GlobalID).catch(e=>{console.warn(e);fail()});if(!l.length){$('msg').textContent='No meter has that number.';return}$('msg').textContent='That number is on more than one meter:';$('pick').replaceChildren(...l.map(a=>{const b=el('button',null,txt(a.Address)||'No address');b.type='button';b.onclick=()=>showMeter(a.GlobalID).catch(fail);return b}));return}
+ const early=V?null:status(),r=await find(s);if(me!=run)return;if(!r.length){$('msg').textContent='No parcel matches that. Try the house number and street, like 2719 N 50 E.';return}if(r.length==1){const w=show(r[0],undefined,early);me=run;return await w}$('msg').textContent=r.length>25?`${r.length} matches. Showing 25, add more of the street name.`:'Pick the parcel:';$('pick').replaceChildren(...r.slice(0,25).map(p=>{const b=el('button',null,`${p.addr||'No address'} (${p.id}${p.c=='X'?', Box Elder':''})`);b.type='button';b.onclick=()=>tried(show(p),fail);return b}))}catch(e){console.warn(e);if(me==run)fail()}}
 $('f').onsubmit=e=>{e.preventDefault();go($('q').value)};
 // Inside the Portal this page is embedded twice. ?relay=1 is a 1 pixel copy whose address the Portal rewrites with the record
 // picked in the top search bar: w Weber parcel, x Box Elder parcel, a located address. The Portal covers an embed while any of
@@ -149,7 +162,7 @@ if(U.has('relay')){const g=k=>{const v=txt(U.get(k));return /[{}]/.test(v)?'':v}
  hear(d=>{const n=d.pick;if(!n)return;const k=['m','w','x','a'].find(k=>n[k]&&n[k]!=was[k]);was=n;if(!k){if(!n.m&&!n.w&&!n.x&&!n.a)idle();return}
   // an address pick also opens its meter in the Edit form, so m follows by itself. Skip it when the panel already lists that meter.
   if(k=='m'){const mine=last;(async()=>{if(Date.now()-at<8000){await last;if(last!=mine)return;if(listed.has(n.m))return}await showMeter(n.m)})().catch(lost);return}
-  at=Date.now();last=(k=='a'?go(n.a):show({c:k.toUpperCase(),id:n[k],addr:''})).catch(lost)});
+  at=Date.now();const w=k=='a'?go(n.a):show({c:k.toUpperCase(),id:n[k],addr:''}),mine=run;last=w.catch(()=>{if(mine==run)lost()})});
  beside({ask:1});
 }else{if(V){$('q').placeholder='Address, parcel or meter number';$('msg').textContent='Search an address, parcel or meter number.'}if(P){$('q').value=P;go(P)}}
 </script></body></html>
