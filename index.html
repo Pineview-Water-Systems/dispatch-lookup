@@ -1,0 +1,105 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><title>Pineview dispatch lookup</title>
+<style>
+:root{--ink:#1d241b;--mut:#5b6557;--line:#dfe3dc;--bg:#f3f5f1;--green:#3b6a00;--red:#b3261e;--amber:#8a5a00}
+*{box-sizing:border-box}body{margin:0;font:14px/1.4 "Avenir Next","Segoe UI",Arial,sans-serif;color:var(--ink);background:var(--bg)}
+form{position:sticky;top:0;background:#4a5345;padding:10px;display:flex;gap:6px;z-index:2}
+input{flex:1;min-width:0;font:inherit;padding:8px 10px;border:0;border-radius:4px}button{font:inherit;font-weight:600;border:0;border-radius:4px;background:var(--green);color:#fff;padding:0 14px;cursor:pointer}
+:focus-visible{outline:3px solid #8fc7ff;outline-offset:1px}
+#pick button{display:block;width:100%;text-align:left;background:#fff;color:var(--ink);font-weight:400;padding:9px 12px;border-bottom:1px solid var(--line);border-radius:0}#pick button:hover{background:#e8f0df}
+#hd{padding:12px 12px 4px}#hd h1{font-size:19px;margin:0}#hd p{margin:2px 0 0;color:var(--mut)}
+section{background:#fff;border:1px solid var(--line);border-radius:6px;margin:8px 10px;overflow:hidden}
+h2{font-size:14px;margin:0;padding:9px 12px;display:flex;justify-content:space-between;align-items:center}
+.b{font-size:12px;font-weight:600;padding:1px 8px;border-radius:10px;background:#e9ece7;color:var(--mut)}.b.r{background:#fbe3e1;color:var(--red)}.b.g{background:#e4efd8;color:var(--green)}.b.a{background:#fbeccd;color:var(--amber)}
+.i{border-top:1px solid var(--line);padding:8px 12px}.i b{display:block}.i a{color:var(--green);font-weight:600}
+dl{display:grid;grid-template-columns:104px 1fr;gap:2px 8px;margin:0}dt{color:var(--mut)}dd{margin:0;overflow-wrap:anywhere}
+#msg{padding:14px 12px;color:var(--mut)}#t{padding:2px 12px 14px;color:var(--mut);font-size:12px}
+.hot{border-color:var(--red);border-left-width:5px}.n{margin:4px 0 0;color:var(--mut)}
+details{border-top:1px solid var(--line)}summary{padding:8px 12px;cursor:pointer;color:var(--green);font-weight:600}
+</style></head><body>
+<form id="f"><input id="q" aria-label="Address or parcel number" placeholder="Address or parcel number" autocomplete="off"><button>Find</button></form>
+<div id="hd"></div><div id="msg" role="status">Search an address or parcel number to see everything there.</div><div id="pick"></div><main id="out"></main><div id="t"></div>
+<script>
+const B='https://services5.arcgis.com/eGcz6v4vGAUxtmgH/arcgis/rest/services/',$=i=>document.getElementById(i);
+const L={weber:'Weber_County_Parcels_2022/FeatureServer/0',box:'Box_Elder_Parcels_2022/FeatureServer/0',impact:'Outage_Affected_Parcels/FeatureServer/0',outage:'Dispatch_Cache_Outages_13/FeatureServer/0',open:'Dispatch_Cache_Open_Service_Requests_14/FeatureServer/0',closed:'Dispatch_Cache_Closed_Service_Requests_15/FeatureServer/0',meter:'Meters_Portal_View/FeatureServer/0',valve:'Irrigation/FeatureServer/3',served:'Valve_Outage_Lookup/FeatureServer/2'};
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const day=v=>v?new Date(v).toLocaleDateString('en-US'):'',txt=v=>String(v??'').trim(),lit=s=>"'"+String(s).replace(/'/g,"''")+"'";
+async function q(u,p){const r=await fetch(B+u+'/query',{method:'POST',body:new URLSearchParams({where:'1=1',returnGeometry:'false',outSR:'102100',f:'json',...p})});if(!r.ok)throw Error('HTTP '+r.status);const j=await r.json();if(j.error)throw Error(j.error.message);return j.features}
+// ---- addresses: same street written two ways compares equal
+const ABB={NORTH:'N',SOUTH:'S',EAST:'E',WEST:'W',STREET:'ST',AVENUE:'AVE',AV:'AVE',DRIVE:'DR',LANE:'LN',ROAD:'RD',CIRCLE:'CIR',COURT:'CT',PLACE:'PL',BOULEVARD:'BLVD',PARKWAY:'PKWY',TERRACE:'TER',HIGHWAY:'HWY'};
+const norm=s=>txt(s).toUpperCase().replace(/[.']/g,'').split(',')[0].replace(/\s(BRIGHAM CITY|\S+)\s+UT(\s+\d{5}.*)?$/,'').replace(/\s*(#|\b(APT|UNIT|STE)\b).*$/,'').split(/\s+/).map(w=>ABB[w]||w).join(' ').trim();
+// "1323 E 22ND ST" and "1323 22ND ST" agree loosely; grid addresses like "2719 N 50 E" keep every part
+const loose=s=>{const w=norm(s).split(' ');if(w.length>2&&/^[NSEW]$/.test(w[1])&&!/^\d+$/.test(w[2]))w.splice(1,1);return w.join(' ')};
+// ---- geometry
+const inRings=(x,y,rs)=>{let c=false;for(const r of rs)for(let i=0,j=r.length-1;i<r.length;j=i++)if((r[i][1]>y)!=(r[j][1]>y)&&x<(r[j][0]-r[i][0])*(y-r[i][1])/(r[j][1]-r[i][1])+r[i][0])c=!c;return c};
+function insidePoint(rs){const ys=rs.flat().map(p=>p[1]),lo=Math.min(...ys),hi=Math.max(...ys);let best=null;for(const f of [.5,.37,.63,.21,.79]){const y=lo+(hi-lo)*f+1e-4,xs=[];for(const r of rs)for(let i=0,j=r.length-1;i<r.length;j=i++)if((r[i][1]>y)!=(r[j][1]>y))xs.push((r[j][0]-r[i][0])*(y-r[i][1])/(r[j][1]-r[i][1])+r[i][0]);xs.sort((a,b)=>a-b);for(let k=0;k+1<xs.length;k+=2)if(!best||xs[k+1]-xs[k]>best.w)best={w:xs[k+1]-xs[k],x:(xs[k]+xs[k+1])/2,y}}return best}
+const K=39.37/12;let SC=1; // web mercator is stretched at this latitude; SC converts to true feet
+function feet(pt,rs){if(inRings(pt.x,pt.y,rs))return 0;let d=1e12;for(const r of rs)for(let i=1;i<r.length;i++){const[a,b]=[r[i-1],r[i]],dx=b[0]-a[0],dy=b[1]-a[1],l=dx*dx+dy*dy,t=l?Math.max(0,Math.min(1,((pt.x-a[0])*dx+(pt.y-a[1])*dy)/l)):0;d=Math.min(d,Math.hypot(pt.x-a[0]-t*dx,pt.y-a[1]-t*dy))}return d*K*SC}
+// ---- find the parcel
+const CF={W:{u:L.weber,id:'PARCEL_ID',ad:'PROP_STREE',f:'PARCEL_ID,PROP_STREE,NAME_ONE,STREET,CITY_STATE,ZIPCODE,SUBDIVISIO,landgrossa,Unit'},X:{u:L.box,id:'Parcel_Num',ad:'Situs_Addr',f:'Parcel_Num,Situs_Addr,OWNERNAME,OWNERADDRE,GIS_Acres,Unit'}};
+const brief=(a,c)=>({c,id:txt(a[CF[c].id]),addr:txt(a[CF[c].ad])});
+const uniq=a=>[...new Map(a.filter(p=>p.id).map(p=>[p.c+p.id,p])).values()];
+async function find(s){s=txt(s).toUpperCase();const dig=s.replace(/^BE-/,'').replace(/-/g,'');
+ if(/^\d{9}$/.test(dig)){const be=[dig,dig.slice(0,2)+'-'+dig.slice(2,5)+'-'+dig.slice(5)];
+  const[w,x]=await Promise.all([s.startsWith('BE-')?[]:q(L.weber,{where:`PARCEL_ID=${lit(dig)}`,outFields:'PARCEL_ID,PROP_STREE'}),q(L.box,{where:`Parcel_Num IN (${be.map(lit)})`,outFields:'Parcel_Num,Situs_Addr'})]);return uniq([...w.map(f=>brief(f.attributes,'W')),...x.map(f=>brief(f.attributes,'X'))])}
+ const n=norm(s),lo=loose(s),h=n.split(' ')[0];if(!/^\d+\w?$/.test(h)||n==h)return[];
+ const[w,x]=await Promise.all(['W','X'].map(c=>q(CF[c].u,{where:`${CF[c].ad} LIKE ${lit(h+' %')}`,outFields:CF[c].id+','+CF[c].ad}).then(r=>r.map(f=>brief(f.attributes,c)))));
+ const all=uniq([...w,...x]),unit=(s.match(/(?:#|\bAPT\b|\bUNIT\b)\s*([^,]+)/)||[])[1],un=t=>txt(t).replace(/[^A-Z0-9]/gi,'').toUpperCase();
+ let r=all.filter(p=>norm(p.addr)==n);if(!r.length)r=all.filter(p=>loose(p.addr)==lo);if(!r.length)r=all.filter(p=>norm(p.addr).startsWith(n)||loose(p.addr).startsWith(lo));
+ if(unit){const e=r.filter(p=>un((p.addr.toUpperCase().match(/(?:#|\bAPT\b|\bUNIT\b)\s*(.+)$/)||[])[1])==un(unit));if(e.length)r=e}
+ if(r.length)return r;
+ // the county has no such address: use the meter or valve that carries it
+ for(const[u,f]of[[L.meter,'Address'],[L.valve,'StAddr']]){const m=(await q(u,{where:`${f} LIKE ${lit(h+' %')}`,outFields:f,returnGeometry:'true'})).filter(o=>o.geometry&&loose(o.attributes[f])==lo);
+  if(m.length){const g={geometry:JSON.stringify({x:m[0].geometry.x,y:m[0].geometry.y}),geometryType:'esriGeometryPoint',inSR:'102100'},[a,b]=await Promise.all(['W','X'].map(c=>q(CF[c].u,{...g,outFields:CF[c].id+','+CF[c].ad}).then(r=>r.map(o=>brief(o.attributes,c)))));if(a.length+b.length)return uniq([...a,...b])}}
+ return[]}
+async function load(p){const c=CF[p.c],r=await q(c.u,{where:`${c.id}=${lit(p.id)}`,outFields:c.f,returnGeometry:'true'});if(!r.length)throw Error('parcel');const a=r[0].attributes;
+ p.rings=r.flatMap(f=>f.geometry?.rings||[]);p.key=p.c=='X'?'BE-'+p.id.replace(/\D/g,''):p.id;p.pt=insidePoint(p.rings);SC=Math.cos(Math.atan(Math.sinh(p.pt.y/6378137)));
+ p.rows=p.c=='W'?[['Owner',a.NAME_ONE],['Mailing',[a.STREET,a.CITY_STATE,a.ZIPCODE].map(txt).filter(Boolean).join(', ')],['Subdivision',a.SUBDIVISIO],['Acres',a.landgrossa],['Unit',a.Unit]]:[['Owner',a.OWNERNAME],['Mailing',a.OWNERADDRE],['Acres',a.GIS_Acres],['Unit',a.Unit]];return p}
+// ---- lookups. Each match is by parcel first; distance only limits the candidates.
+const around=(p,u,ft,f)=>q(u,{geometry:JSON.stringify({rings:p.rings,spatialReference:{wkid:102100}}),geometryType:'esriGeometryPolygon',inSR:'102100',distance:ft,units:'esriSRUnit_Foot',outFields:f,returnGeometry:'true'}).then(r=>r.filter(f=>f.geometry).map(f=>({...f.attributes,ft:feet(f.geometry,p.rings)})));
+async function outage(p){const f='WorkOrderId,ImpactConfidence,ParcelID,RunTime';
+ const[byId,byPt,open,maps]=await Promise.all([q(L.impact,{where:`ParcelID=${lit(p.key)}`,outFields:f}),q(L.impact,{geometry:JSON.stringify({x:p.pt.x,y:p.pt.y}),geometryType:'esriGeometryPoint',inSR:'102100',outFields:f}),q(L.outage,{outFields:'WorkOrderId,Description,Text2,Text3,Text7,ProjectedFinishDate'}),q(L.impact,{groupByFieldsForStatistics:'WorkOrderId',outStatistics:JSON.stringify([{statisticType:'max',onStatisticField:'RunTime',outStatisticFieldName:'t'}])})]);
+ const hit=(byId.length?byId:byPt).map(x=>x.attributes),wo=new Map(open.map(o=>[txt(o.attributes.WorkOrderId),o.attributes])),drawn=new Set(maps.map(m=>txt(m.attributes.WorkOrderId)));
+ const out=[...new Map(hit.sort((a,b)=>a.ImpactConfidence<b.ImpactConfidence?1:-1).map(h=>[txt(h.WorkOrderId),h])).values()].map(h=>({wo:txt(h.WorkOrderId),likely:h.ImpactConfidence=='LIKELY',info:wo.get(txt(h.WorkOrderId))}));
+ return{out,how:byId.length?'id':byPt.length?'point':'',unmapped:[...wo].filter(([k])=>!drawn.has(k)).map(([,a])=>a),time:Math.max(0,...maps.map(m=>m.attributes.t||0))}}
+async function meters(p){const f='OBJECTID,MetNum,FacilityID,ParcelNumber,Address,Size,Brand,Status,InWarranty,InstallContractor';
+ const[sv,near]=await Promise.all([q(L.served,{where:`parcel_id=${lit(p.key)}`,outFields:'meter_ids'}),around(p,L.meter,1000,f)]);
+ const ids=new Set(sv.flatMap(r=>txt(r.attributes.meter_ids).split(/[;,]/).map(txt)).filter(Boolean));near.sort((a,b)=>a.ft-b.ft);
+ const pick=(l,how)=>l.length?{list:l,how}:null,a=loose(p.addr);
+ // a repeated meter number: keep the one closest to this parcel
+ const seen=new Set(),net=near.filter(m=>{// the table names a meter by facility ID, else meter number. Other IDs in it are row numbers from a local copy and are not used.
+  const k=[txt(m.FacilityID),txt(m.MetNum)].find(v=>/^\d+$/.test(v)&&ids.has(v));if(!k||seen.has(k))return false;seen.add(k);return true});
+ return pick(net,'network')||pick(near.filter(m=>m.ft<=200&&txt(m.ParcelNumber).replace(/\D/g,'')==p.id.replace(/\D/g,'')),'parcel number')||pick(near.filter(m=>a&&m.ft<=300&&loose(m.Address)==a),'address')||pick(near.filter(m=>m.ft==0),'inside')||{list:[],how:sv.length?'shared':''}}
+async function valves(p){const near=await around(p,L.valve,200,'USER_USER_Parcel__,StAddr,Address,USER_USER_Install_or_Locate_Dat');near.sort((a,b)=>a.ft-b.ft);
+ const own=v=>txt(v.USER_USER_Parcel__).replace(/\D/g,''),me=p.id.replace(/\D/g,''),a=loose(p.addr);
+ for(const[l,how]of[[near.filter(v=>own(v)==me),'parcel number'],[near.filter(v=>a&&loose(v.StAddr||v.Address)==a),'address'],[near.filter(v=>v.ft==0),'inside'],[near.filter(v=>v.ft<=50&&!own(v)).slice(0,1),'nearest']])if(l.length)return{list:l,how};return{list:[],how:''}}
+async function requests(p,u,f){const n=norm(p.addr),lo=loose(p.addr);
+ const[near,byA]=await Promise.all([around(p,u,500,f),n?q(u,{where:`UPPER(ProbAddress) LIKE ${lit(n.split(' ')[0]+' %')}`,outFields:f}).then(r=>r.map(x=>({...x.attributes,ft:null})).filter(x=>norm(x.ProbAddress)==n)):[]]);
+ const at=new Map();for(const r of near)if(r.ft==0||lo&&loose(r.ProbAddress)==lo)at.set(r.RequestId,r);
+ for(const r of byA)if(!at.has(r.RequestId))at.set(r.RequestId,r);
+ return{at:[...at.values()],near:near.filter(r=>r.ft<=150&&!at.has(r.RequestId)).sort((a,b)=>a.ft-b.ft)}}
+const lookup=p=>{const s=x=>x.catch(e=>{console.warn(e);return e});return Promise.all([s(outage(p)),s(requests(p,L.open,'RequestId,Description,Details,ProbAddress,DateSubmitTo')),s(meters(p)),s(valves(p)),s(requests(p,L.closed,'RequestId,Description,Details,ProbAddress,DateTimeClosed'))])};
+// ---- draw
+function rows(r){const l=el('dl');for(const[k,v]of r)if(txt(v)!='')l.append(el('dt',null,k),el('dd',null,txt(v)));return l}
+function item(it){const d=el('div','i');if(it.t)d.append(el('b',null,it.t));if(it.r)d.append(rows(it.r));if(it.n)d.append(el('p','n',it.n));if(it.id){const a=el('a',null,'Open in Cityworks');a.href='https://cityworks.pineviewwater.com/Cityworks_PineviewWater/apps/respond/service-request/edit/'+encodeURIComponent(it.id);a.target='_blank';a.rel='noopener';d.append(a)}return d}
+function sec(t,b,c,items=[],cls){const s=el('section',cls),h=el('h2',null,t);h.append(el('span','b '+c,b));s.append(h,...items.map(item));return s}
+function more(s,list,fn,label){if(!list.length)return s;const d=el('details'),u=el('summary',null,`${list.length} nearby, ${label}`);d.append(u,...list.slice(0,10).map(x=>item(fn(x))));s.append(d);return s}
+let run=0;
+async function show(b){const me=++run,t0=performance.now();window.ms=0;$('pick').replaceChildren();$('out').replaceChildren();$('t').textContent='';$('msg').textContent='Looking up...';$('hd').replaceChildren(el('h1',null,b.addr||'Parcel '+b.id));
+ const p=await load(b),[o,s,m,v,c]=await lookup(p);if(me!=run)return;$('msg').textContent='';const O=$('out'),bad=x=>x instanceof Error,fail=t=>O.append(sec(t,'Could not load, try again','a'));
+ if(bad(o))fail('Outage');else{const old=o.time&&Date.now()-o.time>36e5,notes=[];
+  if(old)notes.push({n:`The outage map was last updated ${new Date(o.time).toLocaleString('en-US',{dateStyle:'short',timeStyle:'short'})}.`});
+  for(const a of o.unmapped)notes.push({n:`Work order ${txt(a.WorkOrderId)} is open but has no parcels mapped yet${a.Text2?': '+txt(a.Text2):''}. This parcel could be part of it.`});
+  if(o.out.length){const lk=o.out.some(x=>x.likely);O.append(sec('Outage',lk?'Likely no water':'Possible no water',lk?'r':'a',[...o.out.map(x=>x.info?{t:txt(x.info.Description)||'Outage',r:[['Work order',x.wo],['Area',x.info.Text2],['Valves',x.info.Text3],['Drains',x.info.Text7],['Est. finish',day(x.info.ProjectedFinishDate)]]}:{t:'Work order '+x.wo,n:'This work order is no longer open, but the map still shows it.'}),...notes],lk?'hot':''))}
+  else O.append(sec('Outage',o.unmapped.length||old?'Check notes':'Not in an outage',o.unmapped.length||old?'a':'g',notes))}
+ const so=a=>({t:a.Description,id:a.RequestId,r:[['Submitted',day(a.DateSubmitTo)],['Address',a.ProbAddress],['Details',a.Details]]}),sc=a=>({t:a.Description,id:a.RequestId,r:[['Closed',day(a.DateTimeClosed)],['Address',a.ProbAddress],['Details',a.Details]]});
+ if(bad(s))fail('Open service requests');else O.append(more(sec('Open service requests',s.at.length||'None',s.at.length?'a':'',s.at.map(so)),s.near,so,'within 150 ft'));
+ if(bad(m))fail('Meter');else if(m.list.length){const w=m.list.filter(x=>x.InWarranty=='Yes').length,n=m.list.length;O.append(sec(n>1?`Meters (${n})`:'Meter',w==n?'In warranty':w?`${w} of ${n} in warranty`:'Out of warranty',w?'g':'',m.list.slice(0,12).map(a=>({r:[['Number',txt(a.MetNum)=='None'?'':a.MetNum],['Address',a.Address],['Size',a.Size],['Brand',a.Brand],['Status',a.Status=='Installed'?'':a.Status],['Contractor',a.InstallContractor||(a.InWarranty=='Yes'?'Not recorded':'')]],n:m.how=='inside'?'Found on this parcel by location. Not confirmed by the network.':''}))))}
+ else O.append(sec('Meter','None matched','',m.how=='shared'?[{n:'No meter of its own. It is likely served by a shared meter on the common area.'}]:[]));
+ if(bad(v))fail('Master valve');else O.append(sec(v.list.length>1?`Master valves (${v.list.length})`:'Master valve',!v.list.length?'None matched':v.how=='nearest'?'Not confirmed':'Found',!v.list.length?'':v.how=='nearest'?'a':'g',v.list.slice(0,6).map(a=>({r:[['Location',txt(a.USER_USER_Install_or_Locate_Dat)||'No notes'],['Address',a.Address||a.StAddr]],n:v.how=='nearest'?`Closest valve, ${Math.round(a.ft)} ft away. It may serve a neighbor.`:''}))));
+ O.append(sec('Parcel',p.id,'',[{r:p.rows}]));
+ if(bad(c))fail('Closed service requests');else{c.at.sort((a,b)=>b.DateTimeClosed-a.DateTimeClosed);O.append(more(sec('Closed service requests',c.at.length||'None','',c.at.slice(0,8).map(sc)),c.near,sc,'within 150 ft'))}
+ window.ms=Math.round(performance.now()-t0);$('t').textContent=`Looked up in ${(ms/1000).toFixed(1)} seconds`}
+async function go(s){const fail=()=>{$('msg').textContent='The search could not load. Try again.'};try{run++;$('pick').replaceChildren();$('out').replaceChildren();$('hd').replaceChildren();$('t').textContent='';$('msg').textContent='Searching...';const me=run,r=await find(s);if(me!=run)return;if(!r.length){$('msg').textContent='No parcel matches that. Try the house number and street, like 2719 N 50 E.';return}if(r.length==1)return await show(r[0]);$('msg').textContent=r.length>25?`${r.length} matches. Showing 25, add more of the street name.`:'Pick the parcel:';$('pick').replaceChildren(...r.slice(0,25).map(p=>{const b=el('button',null,`${p.addr||'No address'} (${p.id}${p.c=='X'?', Box Elder':''})`);b.type='button';b.onclick=()=>show(p).catch(fail);return b}))}catch(e){console.warn(e);fail()}}
+$('f').onsubmit=e=>{e.preventDefault();go($('q').value)};
+const P=new URLSearchParams(location.search).get('q');if(P){$('q').value=P;go(P)}
+</script></body></html>
