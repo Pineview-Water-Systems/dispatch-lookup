@@ -1,21 +1,43 @@
 <!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><title>Pineview dispatch lookup</title>
 <link rel="preconnect" href="https://services5.arcgis.com" crossorigin>
+<link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
 <style>
-:root{--ink:#1d241b;--mut:#5b6557;--line:#dfe3dc;--bg:#f3f5f1;--green:#3b6a00;--red:#b3261e;--amber:#8a5a00}
-*{box-sizing:border-box}body{margin:0;font:14px/1.4 "Avenir Next","Segoe UI",Arial,sans-serif;color:var(--ink);background:var(--bg)}
-form{position:sticky;top:0;background:#4a5345;padding:10px;display:flex;gap:6px;z-index:2}
-input{flex:1;min-width:0;font:inherit;padding:8px 10px;border:0;border-radius:4px}button{font:inherit;font-weight:600;border:0;border-radius:4px;background:var(--green);color:#fff;padding:0 14px;cursor:pointer}
-:focus-visible{outline:3px solid #8fc7ff;outline-offset:1px}
-#pick button{display:block;width:100%;text-align:left;background:#fff;color:var(--ink);font-weight:400;padding:9px 12px;border-bottom:1px solid var(--line);border-radius:0}#pick button:hover{background:#e8f0df}
-#hd{padding:12px 12px 4px}#hd h1{font-size:19px;margin:0}#hd p{margin:2px 0 0;color:var(--mut)}
-section{background:#fff;border:1px solid var(--line);border-radius:6px;margin:8px 10px;overflow:hidden}
-h2{font-size:14px;margin:0;padding:9px 12px;display:flex;justify-content:space-between;align-items:center}
-.b{font-size:12px;font-weight:600;padding:1px 8px;border-radius:10px;background:#e9ece7;color:var(--mut)}.b.r{background:#fbe3e1;color:var(--red)}.b.g{background:#e4efd8;color:var(--green)}.b.a{background:#fbeccd;color:var(--amber)}
-.i{border-top:1px solid var(--line);padding:8px 12px}.i b{display:block}.i a{color:var(--green);font-weight:600}
-dl{display:grid;grid-template-columns:104px 1fr;gap:2px 8px;margin:0}dt{color:var(--mut)}dd{margin:0;overflow-wrap:anywhere}
-#msg{padding:14px 12px;color:var(--mut)}#t{padding:2px 12px 14px;color:var(--mut);font-size:12px}
-.embed form{display:none}.hot{border-color:var(--red);border-left-width:5px}.warn{border-color:var(--amber);border-left-width:5px}.n{margin:4px 0 0;color:var(--mut)}
-details{border-top:1px solid var(--line)}summary{padding:8px 12px;cursor:pointer;color:var(--green);font-weight:600}
+/* Inter for type, Radix colors, Lucide icons. The dark header is the Portal's own frame color. */
+@font-face{font-family:Inter;src:url(fonts/inter.woff2) format("woff2");font-weight:100 900;font-display:swap}
+:root{--ink:#1d211c;--mut:#60655f;--line:#e4e7e2;--bg:#eef0ec;--green:#2a6b1f;--gut:12px}
+*{box-sizing:border-box}body{margin:0;font:13px/18px Inter,"Segoe UI",Arial,sans-serif;font-feature-settings:"tnum","cv10";color:var(--ink);background:var(--bg);-webkit-font-smoothing:antialiased}
+form{position:sticky;top:0;height:56px;background:#343c30;padding:10px 12px;display:flex;gap:8px;z-index:3}
+input{flex:1;min-width:0;font:inherit;padding:8px 12px;border:0;border-radius:6px}button{font:inherit;font-weight:500;border:0;border-radius:6px;background:#3b6a00;color:#fff;padding:0 16px;cursor:pointer}
+:focus-visible{outline:2px solid #3b6a00;outline-offset:2px;border-radius:4px}form :focus-visible{outline-color:#fff}
+/* header: where you are, then the state of the water */
+#hd{position:sticky;top:56px;z-index:2;background:#343c30;color:#fff}.embed #hd{top:0}
+#hd h1{margin:0;padding:16px 16px 0;font-size:21px;line-height:26px;font-weight:600;letter-spacing:-.018em;overflow-wrap:anywhere}#hd p{margin:0;padding:2px 16px 14px;color:#c3cabd}
+.meters.embed #hd h1{padding-right:48px} /* the Portal draws its expand button in this corner */
+#msg:not(:empty){padding:20px 16px;color:var(--mut)}#t:not(:empty){padding:2px 16px 18px;color:var(--mut);font-size:12px}
+#pick:not(:empty){margin:0 var(--gut) 12px;background:#fff;border-radius:10px;overflow:hidden}#pick button{display:block;width:100%;text-align:left;background:none;color:var(--ink);font-weight:400;padding:11px 14px;border-radius:0}#pick button+button{border-top:1px solid var(--line)}#pick button:hover{background:#f5f7f3}#pick button:focus-visible,summary:focus-visible{outline-offset:-2px}
+/* each section is an icon beside its content */
+#out{padding:var(--gut) 0 0}section{position:relative;background:#fff;margin:0 var(--gut) 8px;padding:12px 14px 14px 58px;border-radius:10px}
+.ic{position:absolute;left:12px;top:12px;width:34px;height:34px;border-radius:8px;background:#eaf1e4;color:#3b6a00;display:grid;place-items:center}.ic svg{width:18px;height:18px}.ic.a{background:#fff0c7;color:#8a5200}.ic.r{background:#feebec;color:#b4232a}.ic.x{background:var(--bg);color:var(--mut)}
+h2{font-size:12px;line-height:18px;font-weight:500;color:var(--mut);margin:0;display:flex;justify-content:space-between;align-items:center;gap:10px}
+.b{font-weight:400;white-space:nowrap}.b.r,.b.g,.b.a,.b.num{padding:1px 8px;border-radius:99px;font-weight:500}.b.g{background:#e9f6e9;color:#22692f}.b.a{background:#fff0c7;color:#7d4a00}.b.r{background:#b4232a;color:#fff}.b.num{background:var(--bg);color:var(--ink)}.b.num.a{background:#ffc53d;color:#3d2600}
+.i{padding-top:1px}.i+.i{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+dl{margin:0;display:flex;flex-wrap:wrap;gap:10px 22px}dl div{min-width:0}dt{font-size:11px;line-height:15px;color:var(--mut)}dd{margin:0;overflow-wrap:anywhere}
+dl .big,dl .sub,dl .say,dl .wide{flex:0 0 100%}dl .sub{color:var(--mut)}.big+.sub{margin-top:-10px}.big dt,.sub dt,.say dt{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.big dd{font-size:17px;line-height:23px;font-weight:600;letter-spacing:-.01em}
+dl .own dd{font-size:15px;line-height:20px;letter-spacing:0}.n{margin:8px 0 0;color:var(--mut)}h2+.i>.n:first-child{margin-top:2px}
+.i a{display:inline-block;color:var(--green);font-weight:500;margin-top:8px;text-decoration:none}.i a:hover{text-decoration:underline;text-underline-offset:3px}
+/* nothing there: one slim line */
+section:not(.none){min-height:58px}.none{background:none;padding:9px 14px 9px 58px;margin-bottom:4px}.none .ic{top:4px;height:28px;background:none}.none h2{font-size:13px;font-weight:400}
+/* requests and work orders read as a timeline */
+.log .i{position:relative;border:0;margin:8px 0 0;padding:0 0 0 18px}.log .i:before{content:"";position:absolute;left:0;top:5px;width:9px;height:9px;border-radius:50%;box-sizing:border-box;border:2px solid #8b9385;background:#fff;z-index:1}.log .i:after{content:"";position:absolute;left:4px;top:14px;bottom:-14px;width:1px;background:#d3d8ce}.log .i:last-child:after,.log .i:has(+details):after{display:none}
+.log .i dl{gap:6px 18px}.log.a .i:before{border-color:#e2a336;background:#ffc53d}.log.a details .i:before{border-color:#8b9385;background:#fff}
+.i h3{font-size:14px;line-height:19px;font-weight:600;margin:0 0 4px}.i h3 span{display:block;font-size:12px;line-height:17px;font-weight:400;color:var(--mut)}
+/* outage and pressure */
+.state{margin-bottom:8px}.state h2{flex-direction:row-reverse;color:inherit}.state .b{background:none;padding:0;font-size:16px;line-height:22px;font-weight:600;letter-spacing:-.01em;color:inherit;white-space:normal}.state .i{color:var(--ink);padding-top:6px}
+.state h2{min-height:34px}.state.g{background:#e3f1dd;color:#1f5a2a;padding-bottom:12px}.state.g .ic{background:#2f7d3b;color:#fff}.state.a{background:#fff3d1;color:#6b3f00}.state.a .ic{background:#ffc53d;color:#3d2600}.state.r{background:#fde4e4;color:#a11d24}.state.r .ic{background:#b4232a;color:#fff}.state.r dt,.state.a dt{color:#6b4f4a}.state .i+.i{border-color:#0002}.state .n{margin:0;color:var(--ink)}
+details{margin-top:12px}.none details{margin-top:4px}summary{cursor:pointer;color:var(--mut);font-weight:500;list-style:none;display:flex;align-items:center;gap:9px}summary:hover{color:var(--ink)}summary::-webkit-details-marker{display:none}
+summary:before{content:"";width:6px;height:6px;margin-left:1px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);flex:none;transition:transform .15s}details[open]>summary:before{transform:translateY(-2px) rotate(45deg)}
+.embed form{display:none}@media(prefers-reduced-motion:reduce){summary:before{transition:none}}
 </style></head><body>
 <form id="f"><input id="q" aria-label="Address or parcel number" placeholder="Address or parcel number" autocomplete="off"><button>Find</button></form>
 <div id="hd"></div><div id="msg" role="status">Search an address or parcel number to see everything there.</div><div id="pick"></div><main id="out"></main><div id="t"></div>
@@ -59,7 +81,7 @@ const ask=p=>{const c=CF[p.c];return q(c.u,{where:`${c.id}=${lit(p.id)}`,outFiel
 const load=async p=>build(p,await ask(p)); // the Meters view uses this
 function build(p,r){const c=CF[p.c];if(!r.length)throw Error('parcel');const a=r[0].attributes;p.addr=p.addr||txt(a[c.ad]);
  p.rings=r.flatMap(f=>f.geometry?.rings||[]);p.key=keyOf(p);p.pt=insidePoint(p.rings);SC=Math.cos(Math.atan(Math.sinh(p.pt.y/6378137)));
- p.rows=p.c=='W'?[['Owner',a.NAME_ONE],['Mailing',[a.STREET,a.CITY_STATE,a.ZIPCODE].map(txt).filter(Boolean).join(', ')],['Subdivision',a.SUBDIVISIO],['Acres',a.landgrossa],['Unit',a.Unit]]:[['Owner',a.OWNERNAME],['Mailing',a.OWNERADDRE],['Acres',a.GIS_Acres],['Unit',a.Unit]];return p}
+ p.rows=p.c=='W'?[['Owner',a.NAME_ONE,'big own'],['Mailing',[a.STREET,a.CITY_STATE,a.ZIPCODE].map(txt).filter(Boolean).join(', '),'wide'],['Unit',a.Unit],['Acres',a.landgrossa],['Subdivision',a.SUBDIVISIO]]:[['Owner',a.OWNERNAME,'big own'],['Mailing',a.OWNERADDRE,'wide'],['Unit',a.Unit],['Acres',a.GIS_Acres]];return p}
 // ---- lookups. Each match is by parcel first; distance only limits the candidates.
 const around=(p,u,ft,f)=>q(u,{geometry:JSON.stringify({rings:p.rings,spatialReference:{wkid:102100}}),geometryType:'esriGeometryPolygon',inSR:'102100',distance:ft,units:'esriSRUnit_Foot',outFields:f,returnGeometry:'true'}).then(r=>r.filter(f=>f.geometry).map(f=>({...f.attributes,ft:feet(f.geometry,p.rings)})));
 const hush=o=>{for(const x of Object.values(o))x.catch(()=>{});return o},IF='WorkOrderId,ImpactConfidence,ParcelID,RunTime';
@@ -105,13 +127,13 @@ async function drawMeters(p,sel,me,st){const s=x=>x.catch(e=>{console.warn(e);re
  const[m,o,c,w]=await Promise.all([s(meters(p,st)),s(orders(p,L.wopen)),s(orders(p,L.wclosed)),s(warranty(p))]);if(me!=run)return;const fail=t=>O.append(sec(t,'Could not load, try again','a'));
  let list=bad(m)?[]:m.list,off=false;if(sel){const i=list.findIndex(a=>a.GlobalID==sel.GlobalID);off=i<0&&list.length>0;list=[i<0?sel:list[i],...list.filter((a,j)=>j!=i)]}
  listed=new Set(list.map(a=>a.GlobalID));const dup=await s(repeats(list));if(me!=run)return;$('msg').textContent='';const locked=!bad(o)&&o.at.some(a=>a.Description=='Locked Out');
- const day1=!bad(w)&&w.length==1?w[0]:null,mi=(a,i)=>({t:sel&&!i&&list.length>1?'Selected meter':'',r:[['Number',txt(a.MetNum)=='None'?'':a.MetNum],['Radio',a.RadNum],['Address',a.Address],['Size',a.Size],['Brand',a.Brand],['Status',a.Status],['Warranty',a.InWarranty=='Yes'?(day1?.WarrDate?'Until '+day1.WarrDate:'Yes'):'No'],['Job',a.InWarranty=='Yes'?day1?.Comments:''],['Contractor',a.InstallContractor||(a.InWarranty=='Yes'?'Not recorded':'')],['Location',a.Location],['Comment',a.Comment]],
+ const day1=!bad(w)&&w.length==1?w[0]:null,mi=(a,i)=>({t:sel&&!i&&list.length>1?'Selected meter':'',r:[['Number',/^(None)?$/.test(txt(a.MetNum))?'No meter number':a.MetNum,'big'],['Address',a.Address,'sub'],['Radio',a.RadNum],['Size',a.Size],['Brand',a.Brand],['Status',a.Status],['Warranty',a.InWarranty=='Yes'?(day1?.WarrDate?'Until '+day1.WarrDate:'Yes'):'No'],['Job',a.InWarranty=='Yes'?day1?.Comments:''],['Contractor',a.InstallContractor||(a.InWarranty=='Yes'?'Not recorded':'')],['Location',a.Location,'wide'],['Comment',a.Comment,'wide']],
   n:[!sel&&m.how=='inside'?'Found on this parcel by location. Not confirmed by the network.':'',sel&&!i&&off?'The network ties this parcel to the other meter listed here.':'',...(bad(dup)?[]:dup.filter(d=>txt(d.MetNum)==txt(a.MetNum)).map(d=>`Number ${txt(d.MetNum)} is also on a meter at ${txt(d.Address)||'an unknown address'}.`))].filter(Boolean).join(' ')});
- if(bad(m)&&!sel)fail('Meter');else if(list.length){const y=list.filter(a=>a.InWarranty=='Yes').length,n=list.length,x=sec(n>1?`Meters (${n})`:'Meter',locked?'Locked out':y==n?'In warranty':y?`${y} of ${n} in warranty`:'Out of warranty',locked?'r':y?'g':'',list.slice(0,12).map(mi),locked?'hot':'');if(n>12)x.append(item({n:`Showing 12 of ${n}.`}));O.append(x)}
+ if(bad(m)&&!sel)fail('Meter');else if(list.length){const y=list.filter(a=>a.InWarranty=='Yes').length,n=list.length,x=sec(n>1?`Meters (${n})`:'Meter',locked?'Locked out':y==n?'In warranty':y?`${y} of ${n} in warranty`:'Out of warranty',locked?'r':y?'g':'',list.slice(0,12).map(mi));if(n>12)x.append(item({n:`Showing 12 of ${n}.`}));O.append(x)}
  else O.append(sec('Meter','None matched','',m.how=='shared'?[{n:'No meter of its own. It is likely served by a shared meter on the common area.'}]:[]));
- const wi=a=>({t:a.Description,r:[['Work order',a.WorkOrderId],['Status',/^(OPEN|CLOSED)$/.test(a.Status)?'':a.Status],['Opened',day(a.InitiateDate)],['Finished',day(a.ActualFinishDate||a.DateWOClosed)],['Assigned to',a.DateWOClosed?'':a.SubmitToName],['Address',a.WOAddress],['Notes',norm(a.Location)==norm(a.WOAddress)?'':a.Location],['Valve',a.Text18],['Subdivision',[a.Text5,a.Text6&&'lot '+txt(a.Text6)].map(txt).filter(Boolean).join(', ')]],n:a.note});
+ const wi=a=>({t:a.Description,d:a.DateWOClosed||a.ActualFinishDate?'Finished '+day(a.ActualFinishDate||a.DateWOClosed):a.InitiateDate?'Opened '+day(a.InitiateDate):'',r:[['Work order',a.WorkOrderId],['Status',/^(OPEN|CLOSED)$/.test(a.Status)?'':a.Status],['Opened',a.DateWOClosed||a.ActualFinishDate?day(a.InitiateDate):''],['Assigned to',a.DateWOClosed?'':a.SubmitToName],['Address',a.WOAddress,'wide'],['Notes',norm(a.Location)==norm(a.WOAddress)?'':a.Location,'wide'],['Valve',a.Text18],['Subdivision',[a.Text5,a.Text6&&'lot '+txt(a.Text6)].map(txt).filter(Boolean).join(', ')]],n:a.note});
  if(bad(o))fail('Open work orders');else O.append(more(sec('Open work orders',o.at.length||'None',o.at.length?'a':'',o.at.sort((a,b)=>b.InitiateDate-a.InitiateDate).slice(0,8).map(wi)),o.near,wi,'within 150 ft'));
- O.append(p.id?sec('Parcel',p.id,'',[{r:p.rows}]):sec('Parcel','None matched',''));
+ O.append(p.id?sec('Parcel','','',[{r:p.rows}]):sec('Parcel','None matched',''));
  if(bad(c))fail('Closed work orders');else O.append(more(sec('Closed work orders',c.at.length||'None','',c.at.sort((a,b)=>b.DateWOClosed-a.DateWOClosed).slice(0,8).map(wi)),c.near,wi,'within 150 ft'))}
 async function valves(p){const near=await around(p,L.valve,200,'USER_USER_Parcel__,StAddr,Address,USER_USER_Install_or_Locate_Dat');near.sort((a,b)=>a.ft-b.ft);
  const own=v=>txt(v.USER_USER_Parcel__).replace(/\D/g,''),me=p.id.replace(/\D/g,''),a=loose(p.addr);
@@ -127,29 +149,42 @@ const NOTICES=[{text:"Expected pressure is now about 40 to 97 psi. It was about 
 const notices=p=>NOTICES.filter(n=>n.rings.some(r=>inRings(p.pt.x,p.pt.y,[r])));
 const lookup=(p,st)=>{const s=x=>x.catch(e=>{console.warn(e);return e});return Promise.all([s(outage(p,st)),s(requests(p,L.open,'RequestId,Description,Details,ProbAddress,DateSubmitTo')),s(meters(p,st)),s(valves(p)),s(requests(p,L.closed,'RequestId,Description,Details,ProbAddress,DateTimeClosed'))])};
 // ---- draw
-function rows(r){const l=el('dl');for(const[k,v]of r)if(txt(v)!='')l.append(el('dt',null,k),el('dd',null,txt(v)));return l}
-function item(it){const d=el('div','i');if(it.t)d.append(el('b',null,it.t));if(it.r)d.append(rows(it.r));if(it.n)d.append(el('p','n',it.n));if(it.id){const a=el('a',null,'Open in Cityworks');a.href='https://cityworks.pineviewwater.com/Cityworks_PineviewWater/apps/respond/service-request/edit/'+encodeURIComponent(it.id);a.target='_blank';a.rel='noopener';d.append(a)}return d}
-function sec(t,b,c,items=[],cls){const s=el('section',cls),h=el('h2',null,t);h.append(el('span','b '+c,b));s.append(h,...items.map(item));return s}
+if(V)document.body.classList.add('meters');
+// a row is [label, value, look]. big: the headline. sub: the line under it. say: a sentence. wide: a line of its own. Otherwise facts sit side by side
+function rows(r){const l=el('dl');for(const[k,v,c]of r)if(txt(v)!=''){const d=el('div',c);d.append(el('dt',null,k),el('dd',null,txt(v)));l.append(d)}return l}
+// county addresses are all capitals: "3425 OAKRIDGE DR" reads as "3425 Oakridge Dr". Directions and state codes stay as they are
+const calm=t=>/[a-z]/.test(t)?t:t.toLowerCase().replace(/[a-z][a-z']*/g,(w,i,a)=>/\d/.test(a[i-1]||'')?(/^(st|nd|rd|th)$/.test(w)?w:w.toUpperCase()):/^([nsew]|[ns][ew]|ut)$/.test(w)?w.toUpperCase():w[0].toUpperCase()+w.slice(1));
+const title=(t,id)=>$('hd').replaceChildren(el('h1',null,calm(t)),el('p',null,id?'Parcel '+id:'No parcel matched'));
+// Lucide icons (ISC license, lucide.dev), as path data
+const CB='M9 2h6a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zM16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2',ICON={
+ Meter:'M12 14l4-4M3.34 19a10 10 0 1 1 17.32 0',Master:'M2 12h3M19 12h3M12 2v3M12 19v3M5 12a7 7 0 1 0 14 0a7 7 0 1 0-14 0M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0',
+ Parcel:'M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
+ Open:CB+'M12 11h4M12 16h4M8 11h.01M8 16h.01',Closed:CB+'M9 14l2 2 4-4',
+ g:'M5 12.5l4.5 4.5L19 7.5',a:'M12 3.5L22 20.5H2zM12 10v4.5M12 17.5h.01',
+ r:'M18.715 13.186C18.29 11.858 17.384 10.607 16 9.5c-2-1.6-3.5-4-4-6.5a10.7 10.7 0 0 1-.884 2.586M2 2l20 20M8.795 8.797A11 11 0 0 1 8 9.5C6 11.1 5 13 5 15a7 7 0 0 0 13.222 3.208'};
+const icon=(k,c)=>{const N='http://www.w3.org/2000/svg',b=el('span','ic '+c),s=document.createElementNS(N,'svg'),p=document.createElementNS(N,'path');b.setAttribute('aria-hidden','true');s.setAttribute('viewBox','0 0 24 24');for(const[n,v]of Object.entries({d:ICON[k]||'',fill:'none',stroke:'currentColor','stroke-width':2,'stroke-linecap':'round','stroke-linejoin':'round'}))p.setAttribute(n,v);s.append(p);b.append(s);return b};
+function item(it){const d=el('div','i');if(it.t||it.d){const h=el('h3',null,it.t);if(it.d)h.append(el('span',null,it.d));d.append(h)}if(it.r)d.append(rows(it.r));if(it.n)d.append(el('p','n',it.n));if(it.id){const a=el('a',null,'Open in Cityworks');a.href='https://cityworks.pineviewwater.com/Cityworks_PineviewWater/apps/respond/service-request/edit/'+encodeURIComponent(it.id);a.target='_blank';a.rel='noopener';d.append(a)}return d}
+function sec(t,b,c,items=[],cls){const st=cls=='state',no=/^None/.test(b),k=t.match(/^[A-Z][a-z]*?(?=s?\b)/)[0],log=/^(Open|Closed) /.test(t),s=el('section',(st?'state '+c:no?'none':'')+(log?' log '+c:'')),h=el('h2',null,t);h.append(el('span','b '+c+(typeof b=='number'?' num':''),b));s.append(icon(st?c:k,st?'':no?'x':c=='a'||c=='r'?c:''),h,...items.map(item));return s}
 function more(s,list,fn,label){if(!list.length)return s;const d=el('details'),u=el('summary',null,`${list.length} nearby, ${label}`);d.append(u,...list.slice(0,10).map(x=>item(fn(x))));s.append(d);return s}
 let run=0,listed=new Set(); // listed: GlobalIDs of the meters on screen
-async function show(b,sel,early){const me=++run,t0=performance.now();window.ms=0;$('pick').replaceChildren();$('out').replaceChildren();$('t').textContent='';$('msg').textContent='Looking up...';$('hd').replaceChildren(el('h1',null,b.addr||'Parcel '+b.id));
+async function show(b,sel,early){const me=++run,t0=performance.now();window.ms=0;$('pick').replaceChildren();$('out').replaceChildren();$('t').textContent='';$('msg').textContent='Looking up...';title(b.addr||'Parcel '+b.id,b.id);
  const st={...(V?{}:early||status()),...byKey(keyOf(b))},full=b.id&&!b.sure?ask(b):null;full?.catch(()=>{});let p,res;const use=r=>{p=build({...b},r);if(!V)res=lookup(p,st)};
  if(!b.id)p=b;else if((b.sure||!V)&&b.f?.some(f=>f.geometry?.rings?.length))use(b.f);
  // a parcel can have more rows than the search found (several addresses on one number): then look up again with all of them
  if(full||!p){const r=await(full||ask(b));if(me!=run)return;if(!p||JSON.stringify(r)!=JSON.stringify(b.f))use(r)}
- $('hd').replaceChildren(el('h1',null,p.addr||(p.id?'Parcel '+p.id:'Meter '+txt(sel?.MetNum))));const took=()=>{window.ms=Math.round(performance.now()-t0);$('t').textContent=`Looked up in ${(ms/1000).toFixed(1)} seconds`};if(V){await drawMeters(p,sel,me,st);if(me==run)took();return}const [o,s,m,v,c]=await res;if(me!=run)return;$('msg').textContent='';const O=$('out'),bad=x=>x instanceof Error,fail=t=>O.append(sec(t,'Could not load, try again','a'));
- if(bad(o))fail('Outage');else{const old=o.time&&Date.now()-o.time>36e5,notes=[];
+ title(p.addr||(p.id?'Parcel '+p.id:'Meter '+txt(sel?.MetNum)),p.id);const took=()=>{window.ms=Math.round(performance.now()-t0);$('t').textContent=`Looked up in ${(ms/1000).toFixed(1)} seconds`};if(V){await drawMeters(p,sel,me,st);if(me==run)took();return}const [o,s,m,v,c]=await res;if(me!=run)return;$('msg').textContent='';const O=$('out'),bad=x=>x instanceof Error,fail=t=>O.append(sec(t,'Could not load, try again','a'));
+ if(bad(o))O.append(sec('Outage','Could not load, try again','a',[],'state'));else{const old=o.time&&Date.now()-o.time>36e5,notes=[];
   if(old)notes.push({n:`The outage map was last updated ${new Date(o.time).toLocaleString('en-US',{dateStyle:'short',timeStyle:'short'})}.`});
   for(const a of o.unmapped)notes.push({n:`Work order ${txt(a.WorkOrderId)} is open but has no parcels mapped yet${a.Text2?': '+txt(a.Text2):''}. This parcel could be part of it.`});
-  if(o.out.length){const lk=o.out.some(x=>x.likely);O.append(sec('Outage',lk?'Likely no water':'Possible no water',lk?'r':'a',[...o.out.map(x=>x.info?{t:txt(x.info.Description)||'Outage',r:[['Work order',x.wo],['Area',x.info.Text2],['Valves',x.info.Text3],['Drains',x.info.Text7],['Est. finish',day(x.info.ProjectedFinishDate)]]}:{t:'Work order '+x.wo,n:'This work order is no longer open, but the map still shows it.'}),...notes],lk?'hot':''))}
-  else O.append(sec('Outage',o.unmapped.length||old?'Check notes':'Not in an outage',o.unmapped.length||old?'a':'g',notes))}
- const pn=notices(p);if(pn.length)O.append(sec('Pressure','Low pressure expected','a',pn.map(a=>({n:a.text})),'warn'));
- const so=a=>({t:a.Description,id:a.RequestId,r:[['Submitted',day(a.DateSubmitTo)],['Address',a.ProbAddress],['Details',a.Details]]}),sc=a=>({t:a.Description,id:a.RequestId,r:[['Closed',day(a.DateTimeClosed)],['Address',a.ProbAddress],['Details',a.Details]]});
+  if(o.out.length){const lk=o.out.some(x=>x.likely);O.append(sec('Outage',lk?'Likely no water':'Possible no water',lk?'r':'a',[...o.out.map(x=>x.info?{t:txt(x.info.Description)||'Outage',d:'Work order '+x.wo,r:[['Area',x.info.Text2,'wide'],['Valves',x.info.Text3],['Drains',x.info.Text7],['Est. finish',day(x.info.ProjectedFinishDate)]]}:{t:'Work order '+x.wo,n:'This work order is no longer open, but the map still shows it.'}),...notes],'state'))}
+  else O.append(sec('Outage',o.unmapped.length||old?'Check notes':'Not in an outage',o.unmapped.length||old?'a':'g',notes,'state'))}
+ const pn=notices(p);if(pn.length)O.append(sec('Pressure','Low pressure expected','a',pn.map(a=>({n:a.text})),'state'));
+ const so=a=>({t:a.Description,id:a.RequestId,d:a.DateSubmitTo?'Submitted '+day(a.DateSubmitTo):'',r:[['Address',a.ProbAddress,'sub'],['Details',a.Details,'say']]}),sc=a=>({t:a.Description,id:a.RequestId,d:a.DateTimeClosed?'Closed '+day(a.DateTimeClosed):'',r:[['Address',a.ProbAddress,'sub'],['Details',a.Details,'say']]});
  if(bad(s))fail('Open service requests');else O.append(more(sec('Open service requests',s.at.length||'None',s.at.length?'a':'',s.at.map(so)),s.near,so,'within 150 ft'));
- if(bad(m))fail('Meter');else if(m.list.length){const w=m.list.filter(x=>x.InWarranty=='Yes').length,n=m.list.length;O.append(sec(n>1?`Meters (${n})`:'Meter',w==n?'In warranty':w?`${w} of ${n} in warranty`:'Out of warranty',w?'g':'',m.list.slice(0,12).map(a=>({r:[['Number',txt(a.MetNum)=='None'?'':a.MetNum],['Address',a.Address],['Size',a.Size],['Brand',a.Brand],['Status',a.Status=='Installed'?'':a.Status],['Contractor',a.InstallContractor||(a.InWarranty=='Yes'?'Not recorded':'')]],n:m.how=='inside'?'Found on this parcel by location. Not confirmed by the network.':''}))))}
+ if(bad(m))fail('Meter');else if(m.list.length){const w=m.list.filter(x=>x.InWarranty=='Yes').length,n=m.list.length;O.append(sec(n>1?`Meters (${n})`:'Meter',w==n?'In warranty':w?`${w} of ${n} in warranty`:'Out of warranty',w?'g':'',m.list.slice(0,12).map(a=>({r:[['Number',/^(None)?$/.test(txt(a.MetNum))?'No meter number':a.MetNum,'big'],['Address',a.Address,'sub'],['Size',a.Size],['Brand',a.Brand],['Status',a.Status=='Installed'?'':a.Status],['Contractor',a.InstallContractor||(a.InWarranty=='Yes'?'Not recorded':'')]],n:m.how=='inside'?'Found on this parcel by location. Not confirmed by the network.':''}))))}
  else O.append(sec('Meter','None matched','',m.how=='shared'?[{n:'No meter of its own. It is likely served by a shared meter on the common area.'}]:[]));
- if(bad(v))fail('Master valve');else O.append(sec(v.list.length>1?`Master valves (${v.list.length})`:'Master valve',!v.list.length?'None matched':v.how=='nearest'?'Not confirmed':'Found',!v.list.length?'':v.how=='nearest'?'a':'g',v.list.slice(0,6).map(a=>({r:[['Location',txt(a.USER_USER_Install_or_Locate_Dat)||'No notes'],['Address',a.Address||a.StAddr]],n:v.how=='nearest'?`Closest valve, ${Math.round(a.ft)} ft away. It may serve a neighbor.`:''}))));
- O.append(sec('Parcel',p.id,'',[{r:p.rows}]));
+ if(bad(v))fail('Master valve');else O.append(sec(v.list.length>1?`Master valves (${v.list.length})`:'Master valve',!v.list.length?'None matched':v.how=='nearest'?'Not confirmed':'Found',!v.list.length?'':v.how=='nearest'?'a':'g',v.list.slice(0,6).map(a=>({r:[['Location',txt(a.USER_USER_Install_or_Locate_Dat)||'No notes','big'],['Address',a.Address||a.StAddr,'sub']],n:v.how=='nearest'?`Closest valve, ${Math.round(a.ft)} ft away. It may serve a neighbor.`:''}))));
+ O.append(sec('Parcel','','',[{r:p.rows}]));
  if(bad(c))fail('Closed service requests');else{c.at.sort((a,b)=>b.DateTimeClosed-a.DateTimeClosed);O.append(more(sec('Closed service requests',c.at.length||'None','',c.at.slice(0,8).map(sc)),c.near,sc,'within 150 ft'))}
  took()}
 const tried=(w,say)=>{const me=run;w.catch(e=>{console.warn(e);if(me==run)say()})};
